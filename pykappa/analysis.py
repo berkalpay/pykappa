@@ -9,6 +9,7 @@ import tempfile
 import os
 import re
 from collections import defaultdict
+from html import escape
 from typing import TYPE_CHECKING, Optional
 
 import numpy as np
@@ -168,7 +169,7 @@ def _rule_graph(system: "System") -> Source:
                 if r_site._stated and l_site._stated and r_site.state != l_site.state:
                     agent_sites[l.type].add(r_site.label)
                     state_transitions[(l.type, r_site.label)].add(
-                        (l_site.state, r_site.state)
+                        (str(l_site.state), str(r_site.state))
                     )
 
                 if r_site._coupled and not l_site._coupled:
@@ -193,7 +194,9 @@ def _rule_graph(system: "System") -> Source:
         for s in sorted(agent_sites.get(agent_type, [])):
             transitions = state_transitions.get((agent_type, s))
             if transitions:
-                trans_str = ", ".join(f"{a}→{b}" for a, b in sorted(transitions))
+                trans_str = ", ".join(
+                    f"{escape(a)}→{escape(b)}" for a, b in sorted(transitions)
+                )
                 site_cells += f'<TD PORT="{s}">{s} {{{trans_str}}}</TD>'
             else:
                 site_cells += f'<TD PORT="{s}">{s}</TD>'

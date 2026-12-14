@@ -76,8 +76,11 @@ site : site_name state partner
      | site_name partner state
 state : "{" NAME "}"
                | "{" HASH "}"  // allowed in init declarations (underspecified)
-               | "{" INT  "}"  // unsupported
+               | "{" ["="] SITE_INT "}"
+               | "{" COUNTER_OPERATOR SITE_INT "}"
                | undetermined
+COUNTER_OPERATOR : ">=" | "+="
+SITE_INT : SIGNED_INT
 partner : "[" INT "]"
            | "[" site_name "." agent_name "]"
            | "[" DOT "]"

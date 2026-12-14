@@ -202,6 +202,9 @@ class Mixture:
         """Copy and add a component."""
         component_ordered = list(component.agents)
         new_agents = [agent._detached() for agent in component_ordered]
+        assert all(agent._instantiable for agent in new_agents), (
+            "Pattern isn't specific enough to instantiate."
+        )
         new_edges = OrderedSet()
         copied_agents = dict(zip(component_ordered, new_agents, strict=True))
 
@@ -278,7 +281,7 @@ class Mixture:
         """Apply a collection of changes and return the affected components."""
         previous_components = self._components_containing(update.touched_before)
         changes: set[tuple[str, str | None]] = {
-            (site.agent.type, site.label) for site in update.sites_changed
+            (site.agent.type, site.label) for site in update.state_changes
         }
         for edge in (*update.edges_to_remove, *update.edges_to_add):
             changes.add((edge.site1.agent.type, edge.site1.label))
@@ -297,6 +300,9 @@ class Mixture:
         for agent in update.touched_before:
             for tracked in affected_patterns:
                 self._embeddings[tracked].remove_by("agent", agent)
+
+        for site, state in update.state_changes.items():
+            site._set_state(state)
 
         # Modify the graph structure
         for edge in update.edges_to_remove:
@@ -438,7 +444,7 @@ class _MixtureUpdate:
     edges_to_add: OrderedSet[_Edge] = field(default_factory=OrderedSet)
     edges_to_remove: OrderedSet[_Edge] = field(default_factory=OrderedSet)
     agents_changed: OrderedSet[Agent] = field(default_factory=OrderedSet)
-    sites_changed: OrderedSet[Site] = field(default_factory=OrderedSet)
+    state_changes: dict[Site, str | int] = field(default_factory=dict)
 
     def create_agent(self, agent: Agent) -> Agent:
         """Create a new agent based on a template (sites will be emptied)."""
@@ -453,12 +459,11 @@ class _MixtureUpdate:
             if site._coupled:
                 self.edges_to_remove.add(_Edge(site, site.partner))
 
-    def set_site_state(self, site: Site, state: str) -> None:
+    def set_site_state(self, site: Site, state: str | int) -> None:
         """Set a site's state and record it for embedding-cache maintenance."""
         if site.state != state:
             self.agents_changed.add(site.agent)
-            self.sites_changed.add(site)
-            site._set_state(state)
+            self.state_changes[site] = state
 
     def connect_sites(self, site1: Site, site2: Site) -> None:
         """Specify to create an edge between two sites. If the sites

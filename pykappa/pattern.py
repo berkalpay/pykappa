@@ -21,15 +21,25 @@ _TypedPartner = NamedTuple("_TypedPartner", [("site_name", str), ("agent_name", 
 _Partner = str | _TypedPartner | int | Union["Site"]
 
 
+class _CounterOperation(NamedTuple):
+    operator: str
+    operand: int
+
+    def __str__(self) -> str:
+        return f"{self.operator}{self.operand}"
+
+
 class Site:
     """A site on an agent with state and binding partner information."""
 
     _agent: "Agent"
     _label: str
-    _state: str
+    _state: str | int | _CounterOperation
     _partner: _Partner
 
-    def __init__(self, label: str, state: str, partner: _Partner):
+    def __init__(
+        self, label: str, state: str | int | _CounterOperation, partner: _Partner
+    ):
         """
         Args:
             label: Name of the site.
@@ -54,7 +64,7 @@ class Site:
         return self._label
 
     @property
-    def state(self) -> str:
+    def state(self) -> str | int | _CounterOperation:
         """Internal state of the site."""
         return self._state
 
@@ -81,6 +91,7 @@ class Site:
         """Check if a concrete Site can be created from this pattern."""
         return not (
             self.state == "#"
+            or isinstance(self.state, _CounterOperation)
             or self.partner in ("#", "_")
             or isinstance(self.partner, _TypedPartner)
         )
@@ -104,7 +115,7 @@ class Site:
         """Check if the site has a specific internal state."""
         return self.state not in ("#", "?")
 
-    def _set_state(self, state: str) -> None:
+    def _set_state(self, state: str | int) -> None:
         self._state = state
 
     def _set_partner(self, partner: _Partner) -> None:
@@ -112,9 +123,15 @@ class Site:
 
     def _embeds_in(self, other: Self) -> bool:
         """Check whether self as a pattern matches other as a concrete site."""
-        if (self._stated and self.state != other.state) or (
-            self.bound and not other._coupled
-        ):
+        state = self.state
+        if isinstance(state, _CounterOperation):
+            if state.operator != ">=":
+                raise ValueError("A counter increment cannot be used in a match.")
+            if not isinstance(other.state, int) or other.state < state.operand:
+                return False
+        elif self._stated and state != other.state:
+            return False
+        if self.bound and not other._coupled:
             return False
 
         match self.partner:
