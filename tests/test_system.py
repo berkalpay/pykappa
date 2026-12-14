@@ -609,3 +609,37 @@ def test_apply_creation_completes_interface():
     assert set(agent.interface) == {"x", "y"}
     with pytest.raises(ValueError, match="unknown site"):
         system.apply(". -> A(z[.])")
+
+
+def test_counter_updates_refresh_matches():
+    system = System.from_ka(
+        """
+        %init: 1 A(c{5})
+        %init: 1 A(c{-1})
+        %obs: 'eligible' |A(c{>=5})|
+        %obs: 'zero' |A(c{=0})|
+        A(c{>=5}) -> A(c{+=-5}) @ 1
+        """,
+        seed=0,
+    )
+    assert system["eligible"] == system.reactivity == 1
+    system.update()
+    assert system["eligible"] == system.reactivity == 0
+    assert system["zero"] == 1
+    assert sorted(agent["c"].state for agent in system.mixture) == [-1, 0]
+
+    restored = System.from_ka(system.kappa_str)
+    assert restored["zero"] == 1
+    restored.apply("A(c{0}) -> A(c{7})")
+    assert restored["eligible"] == restored.reactivity == 1
+
+
+def test_counter_initialization_and_unguarded_increment():
+    system = System.from_kappa(
+        rules=["A() -> A(c{+=2}) @ 1"], site_defaults={"A": {"c": 0}}
+    )
+    with pytest.raises(ValueError, match="needs an initial integer value"):
+        system.add("A(c{named})")
+    system.add("A()")
+    system.update()
+    assert next(iter(system.mixture))["c"].state == 2

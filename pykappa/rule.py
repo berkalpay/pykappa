@@ -7,7 +7,7 @@ from typing import Literal, Optional, Self, TYPE_CHECKING
 from functools import cached_property
 from copy import deepcopy
 
-from pykappa.pattern import Pattern, Component, Agent, Site
+from pykappa.pattern import Pattern, Component, Agent, Site, _CounterOperation
 from pykappa.mixture import Mixture, _MixtureUpdate
 from pykappa.expression import Expression
 from pykappa._utils import rejection_sample
@@ -78,6 +78,26 @@ class Rule:
         assert (
             self.component_constraint != "different" or len(self.left.components) == 2
         ), "A different-component constraint requires exactly 2 pattern components."
+        for left, right in self:
+            if left is not None:
+                for site in left:
+                    if (
+                        isinstance(site.state, _CounterOperation)
+                        and site.state.operator == "+="
+                    ):
+                        raise ValueError(
+                            "Counter increments belong on the right-hand side."
+                        )
+            if right is not None:
+                for site in right:
+                    if isinstance(site.state, _CounterOperation) and (
+                        site.state.operator == ">="
+                        or left is None
+                        or left.type != right.type
+                    ):
+                        raise ValueError(
+                            "A counter update must increment an existing agent's site."
+                        )
 
     def __len__(self):
         return len(self.left.agents)
@@ -234,12 +254,7 @@ class Rule:
     def _select(
         self, mixture: Mixture, rng: random.Random | None = None
     ) -> Optional[_MixtureUpdate]:
-        """Select agents and specify the update (or None for invalid match).
-
-        Note:
-            Can change the internal states of agents in the mixture but
-            records everything else in the MixtureUpdate.
-        """
+        """Select agents and specify the update (or None for invalid match)."""
         rng = random if rng is None else rng
 
         if self.component_constraint != "any":
@@ -342,7 +357,15 @@ class Rule:
                 case Agent(), Agent() if l_agent.type == r_agent.type:
                     for r_site in r_agent:
                         if r_site._stated:
-                            update.set_site_state(agent[r_site.label], r_site.state)
+                            state = r_site.state
+                            site = agent[r_site.label]
+                            if isinstance(state, _CounterOperation):
+                                if not isinstance(site.state, int):
+                                    raise ValueError(
+                                        f"{agent.type}.{r_site.label} needs an integer value before incrementing."
+                                    )
+                                state = site.state + state.operand
+                            update.set_site_state(site, state)
                     new_selection[i] = agent
                 case _:
                     pass

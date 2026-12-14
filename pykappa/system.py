@@ -20,7 +20,7 @@ if TYPE_CHECKING:
 
 from pykappa.mixture import Mixture
 from pykappa.rule import Rule
-from pykappa.pattern import Component, Pattern, Site
+from pykappa.pattern import Agent, Component, Pattern, Site, _CounterOperation
 from pykappa.analysis import Monitor
 from pykappa.expression import Expression
 from pykappa._utils import str_table
@@ -46,7 +46,7 @@ class System:
     _rules: dict[str, Rule]
     _observables: dict[str, Expression]
     _variables: dict[str, Expression]
-    _site_defaults: dict[str, Mapping[str, str]]
+    _site_defaults: dict[str, Mapping[str, str | int]]
     _tokens: dict[str, float]
     _monitor: Optional["Monitor"]
     _time: float
@@ -209,7 +209,7 @@ class System:
         observables: Optional[dict[str, Expression]] = None,
         variables: Optional[dict[str, Expression]] = None,
         tokens: Optional[dict[str, float]] = None,
-        site_defaults: Optional[dict[str, dict[str, str]]] = None,
+        site_defaults: Optional[dict[str, dict[str, str | int]]] = None,
         monitor: bool = True,
         seed: Optional[int] = None,
     ):
@@ -343,8 +343,29 @@ class System:
         """The complete site interface for each agent type as inferred from the rule set."""
         return MappingProxyType(self._signatures)
 
+    @cached_property
+    def _counter_sites(self) -> dict[str, set[str]]:
+        counters: dict[str, set[str]] = defaultdict(set)
+        categorical: set[tuple[str, str]] = set()
+        for rule in self._rules.values():
+            for left, right in rule:
+                for agent in (left, right):
+                    if agent is None:
+                        continue
+                    for site in agent:
+                        if isinstance(site.state, (int, _CounterOperation)):
+                            counters[agent.type].add(site.label)
+                        elif site._stated:
+                            categorical.add((agent.type, site.label))
+        for agent_type, label in categorical:
+            if label in counters.get(agent_type, ()):
+                raise ValueError(
+                    f"{agent_type}.{label} mixes integer and named states."
+                )
+        return dict(counters)
+
     @property
-    def site_defaults(self) -> Mapping[str, Mapping[str, str]]:
+    def site_defaults(self) -> Mapping[str, Mapping[str, str | int]]:
         """Maps agent types to their default site states."""
         return MappingProxyType(self._site_defaults)
 
@@ -483,6 +504,10 @@ class System:
 
     def _set_mixture(self, mixture: Mixture) -> None:
         """Set the system's mixture and update tracking."""
+        counters = self._counter_sites
+        if counters:
+            for agent in mixture.agents:
+                self._validate_counter_states(agent)
         self._mixture = mixture
         for rule in self._rules.values():
             for component in rule.left.components:
@@ -523,6 +548,15 @@ class System:
                     label, self._site_defaults.get(agent.type, {}).get(label, "?"), "."
                 )
             )
+        self._validate_counter_states(agent)
+
+    def _validate_counter_states(self, agent: Agent) -> None:
+        for label in self._counter_sites.get(agent.type, ()):
+            site = agent.interface.get(label)
+            if site is None or not isinstance(site.state, int):
+                raise ValueError(
+                    f"{agent.type}.{label} needs an initial integer value."
+                )
 
     def add(self, pattern: Pattern | Component | str, n_copies: int = 1) -> None:
         """Add instances of a pattern or component to the mixture using inferred agent signatures."""
@@ -640,6 +674,12 @@ class System:
         for _ in range(n):
             update = rule._select(self._mixture, rng=self._rng)
             if update is not None:
+                for site, state in update.state_changes.items():
+                    counter_sites = self._counter_sites.get(site.agent.type, ())
+                    if site.label in counter_sites and not isinstance(state, int):
+                        raise ValueError(
+                            f"{site.agent.type}.{site.label} needs an integer value."
+                        )
                 for agent in update.agents_to_add:
                     self._enforce_signature(agent)
                 self._mixture._apply_update(update)

@@ -2,7 +2,7 @@
 
 from lark import Lark, Tree, Token, Transformer
 
-from pykappa.pattern import Site, Agent, Pattern, _TypedPartner
+from pykappa.pattern import Site, Agent, Pattern, _CounterOperation, _TypedPartner
 from pykappa.rule import Rule
 from pykappa.expression import Expression
 
@@ -22,12 +22,14 @@ class KappaTransformer(Transformer):
         return str(children[0])
 
     def state(self, children):
-        match children[0]:
-            case "#":
-                return ("state", "#")
-            case str(state):
+        match children:
+            case [Token("COUNTER_OPERATOR", op), Token("SITE_INT", value)]:
+                return ("state", _CounterOperation(str(op), int(value)))
+            case [Token("SITE_INT", value)]:
+                return ("state", int(value))
+            case [str(state)]:
                 return ("state", str(state))
-            case Tree(data="unspecified"):
+            case [Tree(data="unspecified")]:
                 return ("state", "?")
             case _:
                 raise ValueError(f"Unexpected internal state: {children[0]}")
