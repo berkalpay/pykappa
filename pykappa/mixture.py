@@ -202,9 +202,9 @@ class Mixture:
         """Copy and add a component."""
         component_ordered = list(component.agents)
         new_agents = [agent._detached() for agent in component_ordered]
-        assert all(agent._instantiable for agent in new_agents), (
-            "Pattern isn't specific enough to instantiate."
-        )
+        assert all(
+            agent._instantiable for agent in new_agents
+        ), "Pattern isn't specific enough to instantiate."
         new_edges = OrderedSet()
         copied_agents = dict(zip(component_ordered, new_agents, strict=True))
 
